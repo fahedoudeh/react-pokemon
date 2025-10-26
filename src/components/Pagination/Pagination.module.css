@@ -1,0 +1,12 @@
+.nav {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  align-items: center;
+}
+
+.pageInfo {
+  font-weight: 600;
+  color: #111827; /* gray-900 */
+}
