@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { getPokemonList, getPokemonDetails } from "../../api/pokemon";
 import Pagination from "../../components/Pagination/Pagination";
 import PokemonCard from "../../components/PokemonCard/PokemonCard";
@@ -11,87 +11,92 @@ export default function Home() {
   const [total, setTotal] = useState(null);
 
   // Data
-  const [names, setNames] = useState([]); // [{ name, url }]
-  const [details, setDetails] = useState([]); // array of full pokemon objects
+  const [names, setNames] = useState([]);
+  const [details, setDetails] = useState([]);
 
   // Status
-  const [isLoadingList, setIsLoadingList] = useState(false);
-  const [isLoadingDetails, setIsLoadingDetails] = useState(false);
+  const [LoadingList, setLoadingList] = useState(false);
+  const [LoadingDetails, setLoadingDetails] = useState(false);
   const [error, setError] = useState(null);
 
-  // Safety & perf
-  const cacheRef = useRef(new Map()); // name -> details
-  const genRef = useRef(0); // generation token to avoid stale state
-
-  // --- Fetch list (names) whenever offset changes ---
+  // Fetch list whe offset changes
   useEffect(() => {
     const controller = new AbortController();
 
-    async function loadList() {
-      setIsLoadingList(true);
+    const loadList = async () => {
+      setLoadingList(true);
       setError(null);
+
       try {
         const res = await getPokemonList(offset, PAGE_SIZE, controller.signal);
-        setTotal(res.data.count);
-        setNames(res.data.results);
-      } catch (err) {
-        // Axios aborts may come as name/code below depending on version
-        if (err?.name === "CanceledError" || err?.code === "ERR_CANCELED") {
-          // request aborted — ignore
-        } else {
-          setError(err?.message || "Kon lijst niet laden.");
-        }
-      } finally {
-        setIsLoadingList(false);
-      }
-    }
 
-    void loadList();
-    return () => controller.abort(); // cleanup on unmount or next offset
+        console.log(res);
+        setNames(res.data.results);
+        setTotal(res.data.count);
+      } catch (err) {
+        if (err.name === "CanceledError" || err.code === "ERR_CANCELED") {
+          console.log("the request was canceled");
+          return;
+        }
+
+        console.error(err.message);
+        setError("er is iets fout gegaan met lijst laden");
+      } finally {
+        setLoadingList(false);
+      }
+    };
+
+    loadList();
+
+    return () => controller.abort();
   }, [offset]);
 
-  // --- Fetch details for current 20 names ---
+  // Fetch details of names when names changes
   useEffect(() => {
+    // 1) If there are no names (initial load or page reset),
+    //    clear details and exit early to avoid unnecessary work
     if (names.length === 0) {
       setDetails([]);
-      return;
     }
 
     const controller = new AbortController();
-    const myGen = ++genRef.current; // bump generation (ignore stale finishes)
 
-    async function loadDetails() {
-      setIsLoadingDetails(true);
+    const loadDetails = async () => {
+      setLoadingDetails(true);
+
       try {
-        const promises = names.map(async ({ name }) => {
-          if (cacheRef.current.has(name)) return cacheRef.current.get(name);
-          const res = await getPokemonDetails(name, controller.signal);
-          cacheRef.current.set(name, res.data);
-          return res.data;
-        });
+        // Create array of Promises — one detail request per Pokémon name
+        const promises = names.map(({ name }) =>
+          getPokemonDetails(name, controller.signal)
+        );
 
-        const all = await Promise.all(promises);
-        if (myGen === genRef.current) {
-          setDetails(all);
-        }
+        // Wait until ALL detail requests are resolved (parallel, not sequential)
+        const responses = await Promise.all(promises);
+
+        // Extract the `.data` from each Axios response
+        const allDetails = responses.map((resp) => resp.data);
+
+        setDetails(allDetails);
       } catch (err) {
-        if (err?.name === "CanceledError" || err?.code === "ERR_CANCELED") {
-          // aborted; ignore
-        } else {
-          // keep UI usable; log for dev
-          console.error("Detail fetch error:", err);
+        if (err.name === "CanceledError" || err.code === "ERR_CANCELED") {
+          console.log("the request was canceled");
+          return;
         }
-      } finally {
-        setIsLoadingDetails(false);
-      }
-    }
 
-    void loadDetails();
+        console.error(err.message);
+        setError("er is iets fout gegaan met details laden.");
+      } finally {
+        setLoadingDetails(false);
+      }
+    };
+    loadDetails();
+
+    // Clean up
     return () => controller.abort();
   }, [names]);
 
   // Derived UI state
-  const loading = isLoadingList || isLoadingDetails;
+  const loading = LoadingList || LoadingDetails;
   const atStart = offset === 0;
   const atEnd = total != null && offset + PAGE_SIZE >= total;
 
@@ -123,27 +128,25 @@ export default function Home() {
         pageLabel={pageLabel}
       />
 
-      <section className="status" aria-live="polite" aria-atomic="true">
-        {isLoadingList && <p>Loading list…</p>}
-        {!isLoadingList && isLoadingDetails && <p>Loading details…</p>}
+      <section className="status">
+        {LoadingList && <p>Loading list…</p>}
+        {!LoadingList && LoadingDetails && <p>Loading details…</p>}
         {error && <p className="error">{error}</p>}
       </section>
 
-      <section className="cards-grid" aria-label="Pokémon results">
-        {!error &&
-          details.map((p) => (
-            <PokemonCard
-              key={p.id}
-              name={p.name}
-              image={p.sprites?.front_default}
-              moves={p.moves?.length ?? 0}
-              weight={p.weight}
-              abilities={p.abilities?.map((a) => a.ability.name) ?? []}
-            />
-          ))}
+      <section className="cards-grid">
+        {details.map((p) => (
+          <PokemonCard
+            key={p.id}
+            name={p.name}
+            image={p.sprites?.front_default}
+            moves={p.moves?.length ?? 0}
+            weight={p.weight}
+            abilities={p.abilities?.map((a) => a.ability.name) ?? []}
+          />
+        ))}
       </section>
-
-      <span className="sr-only">{loading ? "Loading…" : "Loaded."}</span>
     </main>
   );
 }
+

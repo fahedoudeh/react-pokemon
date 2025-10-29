@@ -1,7 +1,7 @@
 import styles from "./Pagination.module.css";
 
 /**
- * Dumb component: renders buttons only.
+
  * All logic (offset, disabled states) is computed in Home and passed as props.
  */
 export default function Pagination({
